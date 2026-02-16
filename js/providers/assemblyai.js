@@ -63,6 +63,7 @@ export async function transcribe(apiKey, file, options = {}) {
 
   const submitBody = {
     audio_url: uploadUrl,
+    speech_models: ["universal-3-pro"],
     speaker_labels: diarize,
   };
 
