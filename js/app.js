@@ -77,6 +77,174 @@ function loadCachedResult(fileName, provider) {
   }
 }
 
+/**
+ * Counts how many cached transcripts exist in localStorage.
+ * @returns {number}
+ */
+function getCacheCount() {
+  let count = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    if (localStorage.key(i).startsWith(CACHE_PREFIX)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Updates the cache count display at the bottom of the page.
+ */
+function updateCacheCount() {
+  const count = getCacheCount();
+  if (count > 0) {
+    cacheCount.textContent = `${count} cached transcript${count === 1 ? "" : "s"}`;
+  } else {
+    cacheCount.textContent = "No cached transcripts";
+  }
+}
+
+/**
+ * Clears all cached transcripts from localStorage.
+ */
+function clearCache() {
+  const count = getCacheCount();
+  if (count === 0) return;
+
+  if (!confirm(`Clear ${count} cached transcript${count === 1 ? "" : "s"}?`)) return;
+
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key.startsWith(CACHE_PREFIX)) {
+      keys.push(key);
+    }
+  }
+  keys.forEach((key) => localStorage.removeItem(key));
+  updateCacheCount();
+  hideCacheList();
+  hideResult();
+}
+
+/**
+ * Returns all cached transcript entries with their parsed metadata.
+ * @returns {Array<{key: string, fileName: string, provider: string, data: object}>}
+ */
+function getCachedEntries() {
+  const entries = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key.startsWith(CACHE_PREFIX)) continue;
+
+    // Parse key format: "ez-transcriber-cache-provider:filename"
+    const rest = key.slice(CACHE_PREFIX.length);
+    const colonIdx = rest.indexOf(":");
+    if (colonIdx === -1) continue;
+
+    const provider = rest.slice(0, colonIdx);
+    const fileName = rest.slice(colonIdx + 1);
+
+    try {
+      const data = JSON.parse(localStorage.getItem(key));
+      entries.push({ key, fileName, provider, data });
+    } catch {
+      // Skip invalid entries
+    }
+  }
+
+  // Sort by cachedAt descending (newest first)
+  entries.sort((a, b) => {
+    const dateA = a.data.cachedAt || "";
+    const dateB = b.data.cachedAt || "";
+    return dateB.localeCompare(dateA);
+  });
+
+  return entries;
+}
+
+/**
+ * Renders the cache list panel with all cached transcripts.
+ */
+function renderCacheList() {
+  const entries = getCachedEntries();
+  cacheList.innerHTML = "";
+
+  if (entries.length === 0) {
+    hideCacheList();
+    return;
+  }
+
+  for (const entry of entries) {
+    const providerLabel = PROVIDERS[entry.provider]?.name || entry.provider;
+
+    // Format the cached date
+    let dateStr = "";
+    if (entry.data.cachedAt) {
+      const d = new Date(entry.data.cachedAt);
+      dateStr = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    }
+
+    // Duration info
+    let durationStr = "";
+    if (entry.data.duration) {
+      durationStr = ` · ${formatDuration(entry.data.duration)}`;
+    }
+
+    const item = document.createElement("button");
+    item.className =
+      "w-full text-left bg-dark-800 hover:bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 transition-colors group";
+    item.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-sm text-gray-200 truncate">${escapeHtml(entry.fileName)}</span>
+        <span class="text-xs text-gray-500 shrink-0">${providerLabel}${durationStr}</span>
+      </div>
+      <div class="text-xs text-gray-500 mt-0.5 truncate">${escapeHtml(entry.data.text?.slice(0, 80) || "")}${entry.data.text?.length > 80 ? "..." : ""}</div>
+      ${dateStr ? `<div class="text-xs text-gray-600 mt-0.5">${dateStr}</div>` : ""}
+    `;
+
+    item.addEventListener("click", () => {
+      currentResult = entry.data;
+      const html = formatTranscriptForDisplay(entry.data);
+      showResult(html, true);
+      hideStatus();
+      // Scroll to result
+      resultArea.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    cacheList.appendChild(item);
+  }
+}
+
+/**
+ * Toggles the cache list panel visibility.
+ */
+function toggleCacheList() {
+  if (getCacheCount() === 0) return;
+
+  if (cacheList.classList.contains("hidden")) {
+    renderCacheList();
+    cacheList.classList.remove("hidden");
+  } else {
+    hideCacheList();
+  }
+}
+
+/** Hides the cache list panel. */
+function hideCacheList() {
+  cacheList.classList.add("hidden");
+  cacheList.innerHTML = "";
+}
+
+/**
+ * Escapes HTML special characters to prevent XSS in cache list rendering.
+ * @param {string} str
+ * @returns {string}
+ */
+function escapeHtml(str) {
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
+
 // ─── DOM Elements ──────────────────────────────────────────────
 
 const providerSelect = document.getElementById("provider-select");
@@ -93,6 +261,11 @@ const resultContent = document.getElementById("result-content");
 const downloadBtn = document.getElementById("download-btn");
 const cachedBanner = document.getElementById("cached-banner");
 const retranscribeBtn = document.getElementById("retranscribe-btn");
+const copyBtn = document.getElementById("copy-btn");
+const durationBadge = document.getElementById("duration-badge");
+const clearCacheBtn = document.getElementById("clear-cache-btn");
+const cacheCount = document.getElementById("cache-count");
+const cacheList = document.getElementById("cache-list");
 
 // ─── API Key Management ────────────────────────────────────────
 
@@ -144,6 +317,20 @@ function hideStatus() {
 }
 
 /**
+ * Formats a duration in seconds to a human-readable string (e.g. "2m 34s").
+ * @param {number} seconds
+ * @returns {string}
+ */
+function formatDuration(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  if (mins > 0) {
+    return `${mins}m ${secs}s`;
+  }
+  return `${secs}s`;
+}
+
+/**
  * Shows the result area with formatted transcript HTML.
  * @param {string} html
  * @param {boolean} fromCache - Whether this result came from cache
@@ -158,6 +345,14 @@ function showResult(html, fromCache = false) {
   } else {
     cachedBanner.classList.add("hidden");
   }
+
+  // Show duration badge if available
+  if (currentResult?.duration) {
+    durationBadge.textContent = formatDuration(currentResult.duration);
+    durationBadge.classList.remove("hidden");
+  } else {
+    durationBadge.classList.add("hidden");
+  }
 }
 
 /** Hides the result area. */
@@ -165,6 +360,7 @@ function hideResult() {
   resultArea.classList.add("hidden");
   resultContent.innerHTML = "";
   cachedBanner.classList.add("hidden");
+  durationBadge.classList.add("hidden");
   currentResult = null;
 }
 
@@ -257,6 +453,7 @@ async function handleTranscribe() {
     // Store result for download and cache it
     currentResult = result;
     cacheResult(file.name, provider, result);
+    updateCacheCount();
 
     // Display formatted transcript
     const html = formatTranscriptForDisplay(result);
@@ -288,6 +485,33 @@ function handleDownload() {
   downloadTextFile(text, filename);
 }
 
+// ─── Copy to Clipboard ─────────────────────────────────────────
+
+/**
+ * Copies the formatted transcript text to the clipboard.
+ * Briefly changes the button text to confirm the action.
+ */
+async function handleCopy() {
+  if (!currentResult) return;
+
+  const text = formatTranscriptForDownload(currentResult);
+
+  try {
+    await navigator.clipboard.writeText(text);
+    // Brief visual feedback
+    const originalText = copyBtn.textContent;
+    copyBtn.textContent = "Copied!";
+    setTimeout(() => {
+      copyBtn.innerHTML = `<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+      </svg> Copy`;
+    }, 1500);
+  } catch (err) {
+    console.error("Failed to copy:", err);
+  }
+}
+
 // ─── Re-transcribe (ignore cache) ──────────────────────────────
 
 /**
@@ -307,6 +531,10 @@ fileInput.addEventListener("change", updateFileLabel);
 transcribeBtn.addEventListener("click", handleTranscribe);
 downloadBtn.addEventListener("click", handleDownload);
 retranscribeBtn.addEventListener("click", handleRetranscribe);
+copyBtn.addEventListener("click", handleCopy);
+clearCacheBtn.addEventListener("click", clearCache);
+cacheCount.addEventListener("click", toggleCacheList);
 
-// Load saved API key on startup
+// Initialize on startup
 loadApiKey();
+updateCacheCount();
