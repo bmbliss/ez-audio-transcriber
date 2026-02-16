@@ -144,6 +144,20 @@
 
       <!-- Result Area -->
       <div id="result-area" class="hidden mt-8">
+        <!-- Cached result banner -->
+        <div
+          id="cached-banner"
+          class="hidden flex items-center justify-between bg-indigo-900/30 border border-indigo-700/50 rounded-lg px-4 py-2.5 mb-3"
+        >
+          <span class="text-sm text-indigo-300">Loaded from cache (previously transcribed)</span>
+          <button
+            id="retranscribe-btn"
+            class="text-sm text-indigo-400 hover:text-indigo-300 font-medium transition-colors"
+          >
+            Re-transcribe
+          </button>
+        </div>
+
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-lg font-semibold text-gray-200">Transcript</h2>
           <button

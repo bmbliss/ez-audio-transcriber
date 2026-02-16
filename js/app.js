@@ -19,11 +19,63 @@ const PROVIDERS = {
   assemblyai: { name: "AssemblyAI", transcribe: assemblyaiTranscribe },
 };
 
-// localStorage key prefix for API keys
+// localStorage key prefixes
 const STORAGE_PREFIX = "ez-transcriber-key-";
+const CACHE_PREFIX = "ez-transcriber-cache-";
 
 // Current transcript result (for download)
 let currentResult = null;
+
+// ─── Transcript Cache ──────────────────────────────────────────
+
+/**
+ * Builds a cache key from the filename and provider.
+ * @param {string} fileName
+ * @param {string} provider
+ * @returns {string}
+ */
+function cacheKey(fileName, provider) {
+  return `${CACHE_PREFIX}${provider}:${fileName}`;
+}
+
+/**
+ * Saves a transcript result to localStorage cache.
+ * Strips the raw API response to save space.
+ * @param {string} fileName
+ * @param {string} provider
+ * @param {object} result - Normalized transcript result
+ */
+function cacheResult(fileName, provider, result) {
+  const toStore = {
+    provider: result.provider,
+    text: result.text,
+    segments: result.segments,
+    duration: result.duration,
+    cachedAt: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(cacheKey(fileName, provider), JSON.stringify(toStore));
+  } catch (e) {
+    // localStorage full — silently skip caching
+    console.warn("Could not cache transcript (localStorage may be full):", e);
+  }
+}
+
+/**
+ * Loads a cached transcript result from localStorage.
+ * @param {string} fileName
+ * @param {string} provider
+ * @returns {object|null} Cached result or null
+ */
+function loadCachedResult(fileName, provider) {
+  const stored = localStorage.getItem(cacheKey(fileName, provider));
+  if (!stored) return null;
+  try {
+    return JSON.parse(stored);
+  } catch {
+    return null;
+  }
+}
 
 // ─── DOM Elements ──────────────────────────────────────────────
 
@@ -39,6 +91,8 @@ const statusText = document.getElementById("status-text");
 const resultArea = document.getElementById("result-area");
 const resultContent = document.getElementById("result-content");
 const downloadBtn = document.getElementById("download-btn");
+const cachedBanner = document.getElementById("cached-banner");
+const retranscribeBtn = document.getElementById("retranscribe-btn");
 
 // ─── API Key Management ────────────────────────────────────────
 
@@ -92,16 +146,25 @@ function hideStatus() {
 /**
  * Shows the result area with formatted transcript HTML.
  * @param {string} html
+ * @param {boolean} fromCache - Whether this result came from cache
  */
-function showResult(html) {
+function showResult(html, fromCache = false) {
   resultArea.classList.remove("hidden");
   resultContent.innerHTML = html;
+
+  // Show/hide cached banner
+  if (fromCache) {
+    cachedBanner.classList.remove("hidden");
+  } else {
+    cachedBanner.classList.add("hidden");
+  }
 }
 
 /** Hides the result area. */
 function hideResult() {
   resultArea.classList.add("hidden");
   resultContent.innerHTML = "";
+  cachedBanner.classList.add("hidden");
   currentResult = null;
 }
 
@@ -124,6 +187,7 @@ function setLoading(loading) {
 
 /**
  * Updates the file label to show the selected file name and size.
+ * Also checks for a cached result and auto-displays it if found.
  */
 function updateFileLabel() {
   const file = fileInput.files[0];
@@ -132,6 +196,16 @@ function updateFileLabel() {
     fileLabel.textContent = `${file.name} (${sizeMB} MB)`;
     fileLabel.classList.remove("text-gray-500");
     fileLabel.classList.add("text-gray-200");
+
+    // Check for cached result
+    const provider = providerSelect.value;
+    const cached = loadCachedResult(file.name, provider);
+    if (cached) {
+      currentResult = cached;
+      const html = formatTranscriptForDisplay(cached);
+      showResult(html, true);
+      hideStatus();
+    }
   } else {
     fileLabel.textContent = "Choose an audio file...";
     fileLabel.classList.remove("text-gray-200");
@@ -180,12 +254,13 @@ async function handleTranscribe() {
       onStatus: showStatus,
     });
 
-    // Store result for download
+    // Store result for download and cache it
     currentResult = result;
+    cacheResult(file.name, provider, result);
 
     // Display formatted transcript
     const html = formatTranscriptForDisplay(result);
-    showResult(html);
+    showResult(html, false);
     hideStatus();
   } catch (err) {
     showStatus(`Error: ${err.message}`);
@@ -213,6 +288,17 @@ function handleDownload() {
   downloadTextFile(text, filename);
 }
 
+// ─── Re-transcribe (ignore cache) ──────────────────────────────
+
+/**
+ * Handles the re-transcribe button — runs a fresh transcription,
+ * bypassing and overwriting the cache.
+ */
+function handleRetranscribe() {
+  cachedBanner.classList.add("hidden");
+  handleTranscribe();
+}
+
 // ─── Event Listeners ───────────────────────────────────────────
 
 providerSelect.addEventListener("change", loadApiKey);
@@ -220,6 +306,7 @@ clearKeyBtn.addEventListener("click", clearApiKey);
 fileInput.addEventListener("change", updateFileLabel);
 transcribeBtn.addEventListener("click", handleTranscribe);
 downloadBtn.addEventListener("click", handleDownload);
+retranscribeBtn.addEventListener("click", handleRetranscribe);
 
 // Load saved API key on startup
 loadApiKey();
