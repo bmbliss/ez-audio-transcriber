@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EZ Audio Transcriber</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              dark: {
+                800: "#1e1e2e",
+                900: "#11111b",
+              },
+            },
+          },
+        },
+      };
+    </script>
+  </head>
+  <body class="bg-dark-900 text-gray-100 min-h-screen">
+    <div class="max-w-2xl mx-auto px-4 py-12">
+      <!-- Header -->
+      <h1 class="text-3xl font-bold text-center mb-2">EZ Audio Transcriber</h1>
+      <p class="text-gray-400 text-center mb-10 text-sm">
+        Client-side audio transcription. Your API key stays in your browser.
+      </p>
+
+      <!-- Provider Selection -->
+      <div class="mb-6">
+        <label for="provider-select" class="block text-sm font-medium text-gray-300 mb-2">
+          Transcription Provider
+        </label>
+        <select
+          id="provider-select"
+          class="w-full bg-dark-800 border border-gray-700 rounded-lg px-4 py-2.5 text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+        >
+          <option value="openai">OpenAI (gpt-4o-transcribe)</option>
+          <option value="deepgram">Deepgram (Nova-3)</option>
+          <option value="elevenlabs">ElevenLabs (Scribe v2)</option>
+          <option value="assemblyai">AssemblyAI</option>
+        </select>
+      </div>
+
+      <!-- API Key -->
+      <div class="mb-6">
+        <label for="api-key-input" class="block text-sm font-medium text-gray-300 mb-2">
+          API Key
+        </label>
+        <div class="flex gap-2">
+          <input
+            type="password"
+            id="api-key-input"
+            placeholder="Enter your API key"
+            class="flex-1 bg-dark-800 border border-gray-700 rounded-lg px-4 py-2.5 text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+          />
+          <button
+            id="clear-key-btn"
+            class="px-4 py-2.5 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm text-gray-300 transition-colors"
+            title="Clear saved key"
+          >
+            Clear
+          </button>
+        </div>
+        <p class="text-xs text-gray-500 mt-1">
+          Saved locally per provider. Never sent anywhere except the provider's API.
+        </p>
+      </div>
+
+      <!-- File Input -->
+      <div class="mb-6">
+        <label class="block text-sm font-medium text-gray-300 mb-2">Audio File</label>
+        <label
+          class="flex items-center justify-center w-full bg-dark-800 border-2 border-dashed border-gray-700 rounded-lg px-4 py-6 cursor-pointer hover:border-indigo-500 transition-colors"
+        >
+          <div class="text-center">
+            <svg
+              class="mx-auto h-8 w-8 text-gray-500 mb-2"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
+              />
+            </svg>
+            <span id="file-label" class="text-sm text-gray-500">Choose an audio file...</span>
+          </div>
+          <input
+            type="file"
+            id="file-input"
+            accept=".m4a,.mp3,.wav,.ogg,.flac,.mp4,.webm"
+            class="hidden"
+          />
+        </label>
+      </div>
+
+      <!-- Diarization Toggle -->
+      <div class="mb-8">
+        <label class="flex items-center gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            id="diarize-checkbox"
+            class="w-4 h-4 rounded border-gray-600 bg-dark-800 text-indigo-500 focus:ring-indigo-500 focus:ring-offset-0"
+          />
+          <span class="text-sm text-gray-300">Multiple speakers? (diarization)</span>
+        </label>
+      </div>
+
+      <!-- Transcribe Button -->
+      <button
+        id="transcribe-btn"
+        class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-3 px-6 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-dark-900"
+      >
+        Transcribe
+      </button>
+
+      <!-- Status Area -->
+      <div id="status-area" class="hidden mt-6">
+        <div class="flex items-center gap-3 bg-dark-800 rounded-lg px-4 py-3 border border-gray-700">
+          <svg class="animate-spin h-5 w-5 text-indigo-400" fill="none" viewBox="0 0 24 24">
+            <circle
+              class="opacity-25"
+              cx="12"
+              cy="12"
+              r="10"
+              stroke="currentColor"
+              stroke-width="4"
+            ></circle>
+            <path
+              class="opacity-75"
+              fill="currentColor"
+              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+            ></path>
+          </svg>
+          <span id="status-text" class="text-sm text-gray-300"></span>
+        </div>
+      </div>
+
+      <!-- Result Area -->
+      <div id="result-area" class="hidden mt-8">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-semibold text-gray-200">Transcript</h2>
+          <button
+            id="download-btn"
+            class="flex items-center gap-2 px-4 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-sm text-gray-300 transition-colors"
+          >
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+              />
+            </svg>
+            Download .txt
+          </button>
+        </div>
+        <div
+          id="result-content"
+          class="bg-dark-800 border border-gray-700 rounded-lg p-4 max-h-96 overflow-y-auto"
+        ></div>
+      </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
